@@ -16,21 +16,26 @@ ADAPTER_SPECS: dict[str, dict[str, str]] = {
         "repo_env": "GRNFORMER_REPO",
         "default_repo": "data/raw/GRNformer",
         "cmd": (
-            "{python} infer_grn.py "
-            "--expression {expr} --tfs {tfs} --output {raw_out} "
+            '"{python}" infer_grn.py '
+            '--exp_file "{expr}" --tf_file "{tfs}" --output_file "{raw_out}" '
+            '--ckpt_path "Trainings/GRNFormer_epoch=26_valid_loss=0.645546.ckpt" '
             "--coexpression_threshold 0.1 --max_subgraph_size 100"
         ),
-        "notes": "Verify CLI flags with `python infer_grn.py --help` in BioinfoMachineLearning/GRNformer.",
+        "notes": "Verified against BioinfoMachineLearning/GRNformer infer_grn.py --help.",
     },
+
     "hyperg_vae": {
         "repo_env": "HYPERG_VAE_REPO",
         "default_repo": "data/raw/HyperG-VAE",
         "cmd": (
-            "{python} main.py --task non_celltype_GRN "
-            "--data_file {expr} --save_name {raw_out} --setting test"
+            '"{python}" main.py --task non_celltype_GRN '
+            '--dataset_name hyperg_run --data_file "{expr}" '
+            '--net_file "{tfs}" --n_epochs 2'
         ),
-        "notes": "From guangxinsuuu/HyperG-VAE README (use mainspec.py --task celltype_GRN for cell-type runs).",
+        "raw_output_rel": "hyperg_run/GRN_inference_link.tsv",
+        "notes": "Verified on mESC_100 CPU; raise --n_epochs via --cmd-template on lab GPU.",
     },
+
     "grlgrn": {
         "repo_env": "GRLGRN_REPO",
         "default_repo": "data/raw/GRLGRN",
@@ -113,7 +118,7 @@ def normalize_predictions(
             {
                 "source": df[src_col].astype(str).str.strip(),
                 "target": df[dst_col].astype(str).str.strip(),
-                "score": pd.to_numeric(df[score_col], errors="coerce").fillna(0.0),
+                "score": pd.to_numeric(df[score_col], errors="coerce").fillna(0.0).abs(),
             }
         )
     else:
@@ -216,6 +221,8 @@ def main() -> None:
             raw_out=str(raw_out),
         )
         cmd = shlex.split(formatted, posix=(os.name != "nt"))
+        cmd = [tok.strip('"').strip("'") for tok in cmd if tok.strip('"').strip("'")]
+
         if args.dry_run:
             print(json.dumps({"method": args.method, "cwd": str(repo_dir), "cmd": cmd}, indent=2))
             return
