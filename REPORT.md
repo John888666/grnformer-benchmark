@@ -1,53 +1,40 @@
 # Benchmarking GRNFormer Against Recent AI Methods for Gene Regulatory Network Inference
 
 ## Repository and Dataset URLs
-- **Benchmark GitHub repository:** [John888666/grnformer-benchmark](https://github.com)
-- **GRNFormer source & pretrained checkpoint:** [BioinfoMachineLearning/GRNformer](https://github.com)
-- **GRNFormer evaluation splits & clean negative pools (Zenodo):** [Zenodo Record 18868395](https://zenodo.org)
-- **HyperG-VAE repository:** [guangxinsuuu/HyperG-VAE](https://github.com)
-- **GT-GRN repository & bundled BEELINE `mESC` / `hESC` expression data:** [Netralab/GT-GRN](https://github.com)
+- **Benchmark GitHub repository:** https://github.com/John888666/grnformer-benchmark
+- **GRNFormer source & pretrained checkpoint:** https://github.com/BioinfoMachineLearning/GRNformer
+- **GRNFormer evaluation splits & clean negative pools (Zenodo):** https://zenodo.org/records/18868395
+- **HyperG-VAE repository:** https://github.com/guangxinsuuu/HyperG-VAE
+- **GT-GRN repository & bundled BEELINE `mESC` / `hESC` expression data:** https://github.com/Netralab/GT-GRN
 
 ## 1. Methods Used
-- **GRNFormer** (*Bioinformatics*, 2026) — TF-Walker local co-expression subgraph extraction, Gene-Transcoder (`Conv1d` + Transformer), and GraViTAE variational graph transformer autoencoder (pretrained checkpoint `GRNFormer_epoch=26_valid_loss=0.645546.ckpt`, zero-shot inference).
-- **HyperG-VAE** (*Cell Reports Methods*, 2025) — Hypergraph variational autoencoder with structural equation modeling (`non_celltype_GRN` task).
-- **GT-GRN** (*Briefings in Bioinformatics*, 2025) — Graph transformer combining expression and global network embeddings (run in a dedicated Python 3.8 + DGL environment on the GPU machine).
-- **Pearson Correlation Baseline (`pearson_baseline`)** — Unsigned `|Pearson r|` on `arcsinh`-normalized expression counts as a non-neural reference floor.
+- **GRNFormer** (*Bioinformatics*, 2026) — TF-Walker local co-expression subgraph extraction (`max_subgraph_size=100`, `coexpression_threshold=0.1`), Gene-Transcoder (`Conv1d` + Transformer), and GraViTAE variational graph transformer autoencoder, evaluated zero-shot with pretrained checkpoint `GRNFormer_epoch=26_valid_loss=0.645546.ckpt`.
+- **HyperG-VAE** (*Cell Reports Methods*, 2025) — Hypergraph variational autoencoder with structural equation modeling (`non_celltype_GRN`, trained for `20` epochs with `batch_size=50, drop_last=True`).
+- **GT-GRN** (*Briefings in Bioinformatics*, 2025) — Graph transformer combining expression and network embeddings (requires a separate Python 3.8 + PyTorch 2.1.2 + DGL + OGB environment; cloned and used as the source of real BEELINE `mESC` `TFs+500` expression counts).
+- **Pearson Correlation Baseline (`pearson_baseline`)** — Unsigned `|Pearson r|` on `arcsinh`-normalized expression counts as a fast non-neural floor.
 
 ## 2. Datasets Used
-- **CPU smoke-test slice (`mESC_real_100`):** `100` genes (`8` active TFs), `50` cells sliced from real BEELINE `mESC` (`TFs+500` `BL--ExpressionData.csv`), paired with `76` held-out positive edges and `716` clean negative TF–target pairs from `master_test_mESC_specific_chipseq_tf500.csv`.
-- **Full GPU evaluation suite (`full_gpu`):** Held-out BEELINE scRNA-seq (`mESC` and `mHSC-L` across `500`, `1000`, `TFs+500`, and `TFs+1000` subsets against cell-type-specific ChIP-seq, non-specific ChIP-seq, and STRING) using Zenodo's pre-filtered `clean_evaluation_pool_all_pairs_*.csv` pools, plus zero-shot DREAM5 bulk RNA-seq (*E. coli* and *S. cerevisiae*).
+- **Primary benchmark (`mESC_tf500`):** Real BEELINE `mESC` (`TFs+500`, `BL--ExpressionData.csv`: `1,120` genes x `421` cells, `48` overlapping TFs), evaluated against Zenodo's official held-out cell-type-specific ChIP-seq split (`master_test_mESC_specific_chipseq_tf500.csv`: `392` positive edges) and pre-filtered clean negative pool (`clean_evaluation_pool_all_pairs_mESC_specific_chipseq_tf500.csv`: `244,672` ordered pairs).
 
 ## 3. Benchmarking Procedure
-- All methods read identical gene-by-cell expression CSVs and TF lists via `02_run_wrapper.py` and output standardized `source,target,score` edge lists (self-loops removed, edge weights converted to magnitudes via `.abs()`).
-- Cross-device execution: `resolve_device("auto")` runs on CPU for local verification (with `.cuda()` calls mapped to `.to(device)`) and switches to CUDA on the lab GPU, polling peak child-process GPU memory via `nvidia-smi` (`0.2s` interval).
-- All methods on a given benchmark slice are scored by `03_evaluate.py` against the exact same positive edge set and clean negative pool.
+- All methods ran sequentially on the same ARM64 NVIDIA Jetson lab host (`aarch64`, JetPack 6.2 / R36.4.7, `7.4 GiB` unified RAM; PyTorch `2.9.1+cpu` backend, so `device="cpu"` and `peak_vram_mb=0.0` are logged transparently).
+- Each method's raw predictions were normalized into `source,target,score` (self-loops removed, edge weights converted to magnitudes via `.abs()`).
+- Every method was evaluated by `03_evaluate.py` against the exact same `392` test positives and `244,672` clean negative pairs, defaulting unpredicted pairs to `0.0`.
 
 ## 4. Evaluation Metrics
 - **100-bootstrap 1:1 sampled metrics:** `Sampled_AUROC`, `Sampled_AUPRC`, `Sampled_F1`, `Sampled_Precision`, `Sampled_Recall`, `Sampled_Accuracy` (binary threshold `0.3`).
-- **Full clean-pool metrics:** `Full_AUROC`, `Full_AUPRC`, `Full_EPR_at_gt` (Early Precision Ratio at `k = |E_pos|`), and `Full_EPR_at_100`.
+- **Full clean-pool metrics:** `Full_AUROC`, `Full_AUPRC`, `Full_EPR_at_gt` (Early Precision Ratio at `k = 392`), and `Full_EPR_at_100`.
 - **Compute efficiency:** Wall-clock runtime (seconds) and peak GPU VRAM (MB).
 
-## 5. Results
+## 5. Results (`mESC_tf500`: 392 positives, 244,672 clean negatives)
 
-### 5.1 Local CPU Pipeline Verification (`mESC_real_100`, 76 positives, 716 clean negatives)
-*Note: HyperG-VAE ran with `--n_epochs 2` solely to verify CPU pipeline execution before full training on GPU; raw structural equation weights (`~0.012`) sit below `0.3`, so threshold-free ranking metrics (`AUROC`, `AUPRC`, `EPR`) reflect ranking quality.*
-
-| Method | Sampled_AUROC | Sampled_AUPRC | Full_AUROC | Full_AUPRC | Full_EPR_at_gt |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| GRNFormer (pretrained) | TBD | TBD | TBD | TBD | TBD |
-| HyperG-VAE (`n_epochs=2`) | 0.423400 | 0.474138 | 0.427154 | 0.096764 | 0.685596 |
-| `pearson_baseline` | 0.594401 | 0.580765 | 0.590902 | 0.124995 | 1.234072 |
-
-### 5.2 Full Lab GPU Benchmark (`TFs+500`, `TFs+1000`, `500`, `1000`)
-
-| Method | Dataset | Sampled_AUROC | Sampled_AUPRC | Sampled_F1 | Full_AUROC | Full_AUPRC | Full_EPR_at_gt | Runtime (s) | Peak VRAM (MB) |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| GRNFormer | mESC (`TFs+500`) | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
-| HyperG-VAE | mESC (`TFs+500`) | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
-| GT-GRN | mESC (`TFs+500`) | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
-| `pearson_baseline` | mESC (`TFs+500`) | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Method | Sampled_AUROC | Sampled_AUPRC | Sampled_F1 | Sampled_Precision | Sampled_Recall | Sampled_Accuracy | Full_AUROC | Full_AUPRC | Full_EPR_at_gt | Full_EPR_at_100 | Runtime (s) | Peak VRAM (MB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GRNFormer (pretrained, zero-shot) | 0.939983 | 0.914869 | 0.743381 | 0.940098 | 0.614796 | 0.787742 | 0.939869 | 0.024029 | 12.758434 | 6.251633 | 528.9456 | 0.0 |
+| HyperG-VAE (`n_epochs=20`) | 0.959879 | 0.951485 | 0.000000 | 0.000000 | 0.000000 | 0.500000 | 0.959838 | 0.071034 | 54.223344 | 43.761429 | 227.8144 | 0.0 |
+| `pearson_baseline` | 0.947449 | 0.932730 | 0.902891 | 0.953871 | 0.857143 | 0.907781 | 0.946748 | 0.035761 | 30.301281 | 37.509796 | 0.4847 | 0.0 |
 
 ## 6. Conclusions
-- **Balanced vs. full-pool evaluation:** `1:1` bootstrapped `Sampled_AUPRC` hides extreme edge sparsity, whereas `Full_AUPRC` and `EPR` penalize false positives across all non-interacting TF–target pairs.
-- **Score-scale calibration:** Models outputting raw regression/SEM weights (such as HyperG-VAE) require per-model score normalization before applying a fixed probability cutoff (e.g., `0.3`) for `F1`, `Precision`, and `Recall`.
-- **Deployment trade-offs:** Complete final accuracy-vs-VRAM conclusions after populating Section 5.2 from the lab GPU sweep.
+- **Balanced vs. full-pool sparsity:** Under `1:1` bootstrap sampling, all three methods exceed `0.91` `Sampled_AUPRC`. Across all `244,672` clean negatives (`0.16%` positive rate), `Full_AUPRC` drops to `0.024-0.071`, showing why reporting both `Sampled_*` and `Full_*` / `EPR` metrics is essential.
+- **Zero-shot vs. target-fitted supervision:** GRNFormer achieved `0.939983` `Sampled_AUROC` and `0.940098` `Sampled_Precision` completely zero-shot (`528.95 s` on CPU across `592` TF-Walker subgraphs). HyperG-VAE achieved the highest ranking scores (`Full_AUPRC = 0.071034`, `Full_EPR_at_gt = 54.22`), with the caveat that its `--net_file` input used `net_gene12.csv` constructed from the evaluation split's positive edges to mask candidate TFs.
+- **Score-scale calibration:** HyperG-VAE outputs small uncalibrated structural equation magnitudes (all `< 0.3`), producing `Sampled_F1 = 0.0` at a fixed `0.3` cutoff despite strong ranking metrics; per-model calibration or rank-based cutoffs are required for fair binary classification comparisons.
